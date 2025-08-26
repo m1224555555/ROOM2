@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Multiplayer Quiz</title>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      max-width: 800px;
+      margin: 0 auto;
+      padding: 20px;
+      background-color: #f5f7fa;
+      color: #333;
+    }
+    h1 {
+      color: #2c3e50;
+      text-align: center;
+      margin-bottom: 30px;
+    }
+    .input-section {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 20px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+    input, button {
+      padding: 10px 15px;
+      border-radius: 5px;
+      border: 1px solid #ddd;
+      font-size: 16px;
+    }
+    button {
+      background-color: #3498db;
+      color: white;
+      border: none;
+      cursor: pointer;
+      transition: background-color 0.3s;
+    }
+    button:hover {
+      background-color: #2980b9;
+    }
+    #startGame {
+      background-color: #27ae60;
+      display: none;
+      margin: 0 auto;
+    }
+    #startGame:hover {
+      background-color: #219653;
+    }
+    #game {
+      margin-top: 30px;
+    }
+    #players {
+      text-align: center;
+      margin-bottom: 20px;
+      font-size: 18px;
+      color: #7f8c8d;
+    }
+    #questionContainer {
+      background-color: white;
+      border-radius: 10px;
+      padding: 20px;
+      box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+      margin-bottom: 20px;
+      display: none;
+    }
+    #questionText {
+      font-size: 20px;
+      margin-bottom: 20px;
+      color: #2c3e50;
+    }
+    #options {
+      display: grid;
+      gap: 10px;
+    }
+    #options button {
+      text-align: left;
+      padding: 15px;
+      background-color: #ecf0f1;
+      color: #2c3e50;
+      font-size: 16px;
+      transition: all 0.2s;
+    }
+    #options button:hover {
+      background-color: #d6dbdf;
+    }
+    #timer {
+      text-align: center;
+      font-size: 20px;
+      margin: 10px 0;
+      color: #e74c3c;
+    }
+    #scores {
+      margin-top: 20px;
+      display: none;
+    }
+    #scoreList {
+      list-style-type: none;
+      padding: 0;
+    }
+    #scoreList li {
+      padding: 10px;
+      background-color: white;
+      margin-bottom: 5px;
+      border-radius: 5px;
+      display: flex;
+      justify-content: space-between;
+    }
+    .room-info {
+      text-align: center;
+      margin: 15px 0;
+      font-size: 18px;
+    }
+  </style>
+</head>
+<body>
+  <h1>Multiplayer Quiz</h1>
+  
+  <div class="input-section">
+    <button id="createRoom">Create Room</button>
+    <input id="roomIdInput" placeholder="Enter Room ID" />
+    <button id="joinRoom">Join Room</button>
+  </div>
+  
+  <div id="roomInfo" class="room-info"></div>
+  
+  <button id="startGame">Start Game</button>
+  
+  <div id="game">
+    <div id="players"></div>
+    <div id="timer"></div>
+    <div id="questionContainer">
+      <h2 id="questionText"></h2>
+      <div id="options"></div>
+    </div>
+    
+    <div id="scores">
+      <h2>Final Scores</h2>
+      <ul id="scoreList"></ul>
+    </div>
+  </div>
+
+  <script>
+    const socket = io();
+    let currentRoomId = null;
+    let playerId = null;
+    let timerInterval = null;
+
+    // Generate a random player name
+    const playerName = "Player" + Math.floor(Math.random() * 1000);
+    document.title = playerName + " - Multiplayer Quiz";
+
+    socket.on("connect", () => {
+      playerId = socket.id;
+      console.log("Connected with ID:", playerId);
+    });
+
+    document.getElementById("createRoom").onclick = () => {
+      socket.emit("createRoom", playerName, (roomId) => {
+        currentRoomId = roomId;
+        document.getElementById("roomInfo").textContent = "Room ID: " + roomId;
+        document.getElementById("startGame").style.display = "block";
+        alert("Room created: " + roomId);
+      });
+    };
+
+    document.getElementById("joinRoom").onclick = () => {
+      const roomId = document.getElementById("roomIdInput").value;
+      socket.emit("joinRoom", roomId, playerName, (success) => {
+        if (success) {
+          currentRoomId = roomId;
+          document.getElementById("roomInfo").textContent = "Joined Room: " + roomId;
+          alert("Joined room " + roomId);
+        } else {
+          alert("Room not found");
+        }
+      });
+    };
+
+    document.getElementById("startGame").onclick = () => {
+      socket.emit("startGame", currentRoomId);
+      document.getElementById("startGame").style.display = "none";
+    };
+
+    socket.on("playerJoined", (players) => {
+      const playersDiv = document.getElementById("players");
+      playersDiv.innerHTML = "Players in room: " + Object.keys(players).length;
+      
+      const playerList = Object.values(players).map(player => player.name).join(", ");
+      playersDiv.innerHTML += "<br>" + playerList;
+    });
+
+    socket.on("question", (questionData) => {
+      clearInterval(timerInterval);
+      document.getElementById("questionContainer").style.display = "block";
+      document.getElementById("questionText").textContent = questionData.question;
+      
+      const optionsDiv = document.getElementById("options");
+      optionsDiv.innerHTML = "";
+      
+      questionData.options.forEach((option, index) => {
+        const button = document.createElement("button");
+        button.textContent = option;
+        button.onclick = () => {
+          socket.emit("answer", {
+            roomId: currentRoomId,
+            isCorrect: index === questionData.correct
+          });
+          // Disable buttons after selection
+          const allButtons = optionsDiv.querySelectorAll("button");
+          allButtons.forEach(btn => btn.disabled = true);
+        };
+        optionsDiv.appendChild(button);
+      });
+      
+      // Start timer countdown
+      let timeLeft = 15;
+      document.getElementById("timer").textContent = `Time left: ${timeLeft}s`;
+      
+      timerInterval = setInterval(() => {
+        timeLeft--;
+        document.getElementById("timer").textContent = `Time left: ${timeLeft}s`;
+        
+        if (timeLeft <= 0) {
+          clearInterval(timerInterval);
+          // Auto-disable buttons when time runs out
+          const allButtons = optionsDiv.querySelectorAll("button");
+          allButtons.forEach(btn => btn.disabled = true);
+        }
+      }, 1000);
+    });
+
+    socket.on("gameOver", (scores) => {
+      document.getElementById("questionContainer").style.display = "none";
+      document.getElementById("timer").textContent = "";
+      document.getElementById("scores").style.display = "block";
+      
+      const scoreList = document.getElementById("scoreList");
+      scoreList.innerHTML = "";
+      
+      // Convert scores object to array and sort by score
+      const sortedScores = Object.entries(scores)
+        .map(([id, scoreData]) => ({ id: id, name: scoreData.name, score: scoreData.score }))
+        .sort((a, b) => b.score - a.score);
+      
+      sortedScores.forEach(scoreData => {
+        const li = document.createElement("li");
+        li.innerHTML = `<span>${scoreData.name}</span> <span>${scoreData.score} points</span>`;
+        if (scoreData.id === playerId) {
+          li.style.fontWeight = "bold";
+          li.style.backgroundColor = "#e3f2fd";
+        }
+        scoreList.appendChild(li);
+      });
+    });
+
+    socket.on("error", (message) => {
+      alert("Error: " + message);
+    });
+  </script>
+</body>
+</html>
